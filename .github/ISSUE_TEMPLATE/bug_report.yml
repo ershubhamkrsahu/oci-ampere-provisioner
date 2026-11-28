@@ -1,0 +1,16 @@
+name: Bug report
+description: Report a reproducible defect without credentials or personal identifiers.
+body:
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction and expected behavior
+      description: Include version, Python version and sanitized steps. Never include tokens, keys or real OCIDs.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior and sanitized diagnostics
+    validations:
+      required: true

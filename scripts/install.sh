@@ -21,7 +21,8 @@ for service in oci-provisioner.service oci-notifier.service; do
     fi
 done
 python3 -m venv .venv
-.venv/bin/pip install --no-cache-dir .
+.venv/bin/pip install --no-cache-dir --require-hashes -r requirements.lock
+.venv/bin/pip install --no-cache-dir --no-deps .
 if [[ ! -e config.local.toml ]]; then
     install -m 600 config/config.example.toml config.local.toml
 fi

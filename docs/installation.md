@@ -24,14 +24,15 @@ Obtain the repository from your approved source; no public GitHub destination ha
 
 ```sh
 python3 -m venv .venv
-.venv/bin/pip install --no-cache-dir .
+.venv/bin/pip install --no-cache-dir --require-hashes -r requirements.lock
+.venv/bin/pip install --no-cache-dir --no-deps .
 cp -n config/config.example.toml config.local.toml
 chmod 600 config.local.toml
 .venv/bin/oci-provisioner validate
 .venv/bin/oci-provisioner plan
 ```
 
-Runtime direct dependencies are pinned in pyproject.toml. Full transitive installation locking is separate from these basic commands. Keep default dry-run gates until you have selected resources, reviewed IAM and acknowledged possible charges. Never put personal configuration in tracked files.
+Runtime direct dependencies are pinned in pyproject.toml; requirements.lock pins and hashes the resolved runtime graph. Keep default dry-run gates until you have selected resources, reviewed IAM and acknowledged possible charges. Never put personal configuration in tracked files.
 
 ## Optional swap
 
