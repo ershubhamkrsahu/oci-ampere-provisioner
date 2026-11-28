@@ -1,0 +1,19 @@
+[Unit]
+Description=OCI instance lifecycle and Telegram notification
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@ROOT@
+ExecStart=@ROOT@/.venv/bin/oci-provisioner --config @ROOT@/config.local.toml --state @ROOT@/.state notify
+TimeoutStartSec=120
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=@ROOT@/.state
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+UMask=0077

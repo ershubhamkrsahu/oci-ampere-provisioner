@@ -1,0 +1,10 @@
+[Unit]
+Description=Controlled randomized OCI provisioning schedule
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=@MINIMUM@s
+RandomizedDelaySec=@JITTER@s
+AccuracySec=1s
+Unit=oci-provisioner.service
+[Install]
+WantedBy=timers.target

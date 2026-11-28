@@ -1,0 +1,8 @@
+[Unit]
+Description=OCI notification polling schedule
+[Timer]
+OnCalendar=minutely
+AccuracySec=1s
+Unit=oci-notifier.service
+[Install]
+WantedBy=timers.target
