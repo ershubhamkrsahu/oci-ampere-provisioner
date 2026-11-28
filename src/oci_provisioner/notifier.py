@@ -27,8 +27,11 @@ def notify(clients, config, store, credentials):
         if state["status"] not in {"REQUEST_ACCEPTED", "WAITING_FOR_INSTANCE", "RUNNING"}:
             return state
         instance = clients.compute.get_instance(state["instance_id"]).data
-        if instance.lifecycle_state in {"TERMINATED", "TERMINATING"}:
-            state.update(status="PAUSED", reason="Instance terminated; no automatic replacement")
+        if instance.lifecycle_state in {"TERMINATED", "TERMINATING", "FAILED", "STOPPED"}:
+            state.update(
+                status="PAUSED",
+                reason="Instance terminal or stopped; manual review required; no replacement",
+            )
         elif instance.lifecycle_state != "RUNNING":
             state["status"] = "WAITING_FOR_INSTANCE"
         else:

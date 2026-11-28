@@ -5,6 +5,7 @@ import uuid
 
 import oci
 
+from .exceptions import Failure, classify
 from .safety import check
 
 
@@ -15,6 +16,8 @@ def provision(clients, config, store):
             return state
         if config["safety"]["dry_run"] or not config["safety"]["allow_live_provisioning"]:
             return {"status": "DRY_RUN", "instance": config["instance"]}
+        if time.time() < state.get("next_attempt_at", 0):
+            return state
         try:
             key = check(clients, config)
         except Exception:
@@ -52,24 +55,16 @@ def provision(clients, config, store):
                 opc_retry_token=state["token"],
                 retry_strategy=oci.retry.NoneRetryStrategy(),
             ).data
-        except oci.exceptions.ServiceError as error:
-            capacity = (
-                error.status == 500
-                and error.code == "InternalError"
-                and "out of host capacity" in error.message.lower()
-            )
+        except Exception as error:
+            failure = classify(error)
             state.update(
-                status="CAPACITY_UNAVAILABLE" if capacity else "PAUSED",
-                reason="capacity"
-                if capacity
-                else f"OCI {error.status} {error.code}; manual reconciliation required",
+                status="CAPACITY_UNAVAILABLE" if failure == Failure.CAPACITY else "PAUSED",
+                reason=failure.value,
             )
-            store.write(state)
-            return state
-        except Exception:
-            state.update(
-                status="PAUSED", reason="Ambiguous outcome; reconcile before any further request"
-            )
+            if failure == Failure.CAPACITY:
+                state["next_attempt_at"] = time.time() + config["retry"]["minimum_seconds"]
+            # Throttling pauses indefinitely: no retry can violate Retry-After.
+            # Unknown failures retain the token, including connection timeouts.
             store.write(state)
             return state
         state.update(status="REQUEST_ACCEPTED", instance_id=instance.id)

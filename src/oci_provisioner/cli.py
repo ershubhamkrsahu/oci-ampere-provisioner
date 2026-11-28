@@ -71,6 +71,12 @@ def main():
             result = config
         elif args.command == "status":
             result = store.read()
+        elif args.command == "provision" and (
+            config["safety"]["dry_run"] or not config["safety"]["allow_live_provisioning"]
+        ):
+            result = provision(None, config, store)
+        elif args.command == "notify" and not config["telegram"]["enabled"]:
+            return
         else:
             clients = create(config["oci"]["region"])
             if args.command in {"discover", "reconcile"}:
