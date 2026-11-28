@@ -1,0 +1,36 @@
+[oci]
+region = "ap-mumbai-1"
+compartment_id = ""
+availability_domain = ""
+image_id = ""
+subnet_id = ""
+ssh_public_key_file = ""
+
+[instance]
+name = "ampere-a1-server"
+shape = "VM.Standard.A1.Flex"
+ocpus = 2
+memory_gb = 12
+boot_volume_gb = 50
+boot_volume_vpus_per_gb = 10
+assign_public_ip = true
+
+[safety]
+dry_run = true
+allow_live_provisioning = false
+free_tier_acknowledged = false
+allow_paid_resources = false
+max_ocpus = 2
+max_memory_gb = 12
+max_total_storage_gb = 200
+
+[retry]
+minimum_seconds = 300
+maximum_seconds = 600
+
+[telegram]
+enabled = false
+
+[logging]
+level = "INFO"
+
