@@ -1,77 +1,170 @@
 # OCI Ampere Provisioner
 
-Conservative, timer-driven OCI A1 provisioning using Instance Principals.
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue)](pyproject.toml)
+[![License MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+[CI workflow](.github/workflows/ci.yml)
 
-**Development preview — not ready for production deployment.** The original deployment described by the owner verified authentication, discovery, capacity rejection, randomized scheduling and separate Telegram connectivity. This reconstruction has only been tested with mocks. Successful acquisition and end-to-end notification remain unverified.
+A lightweight, conservative way to request an OCI Ampere A1 instance from an existing Ubuntu Micro server. Your laptop can be offline: systemd schedules independent provisioning and notification commands.
 
-## Local installation
+**Initial release candidate.** No successful live acquisition has been verified by this reconstruction. This is not a guarantee of capacity or free usage. The default configuration never launches an instance.
 
-```sh
-python3 -m venv .venv
-.venv/bin/pip install -e '.[dev]'
-cp config/config.example.toml config.local.toml
-.venv/bin/oci-provisioner validate
-.venv/bin/oci-provisioner plan
-.venv/bin/pytest --cov=oci_provisioner
-```
+## Why
 
-Python 3.11+ is required. Runtime dependencies are OCI 2.193.0 and requests 2.32.5. Development dependencies are not yet locked.
+OCI can return `500 InternalError: Out of host capacity.` Repeated manual Console attempts are inconvenient. This project submits one controlled request per timer execution, waits after confirmed capacity rejection, and stops new launches after acceptance or uncertainty.
 
-## Safety model
+## Features
 
-Defaults are dry-run. A live request additionally requires `allow_live_provisioning=true`, `dry_run=false`, resource acknowledgement, explicit resource IDs and a public SSH key file. The current implementation inventories all compartments in the selected region but cannot establish historical billing or free-tier eligibility and therefore blocks the default `allow_paid_resources=false` policy. Opting into paid resources is a local policy decision, never a billing guarantee. Do not enable live operation until the remaining review items below are resolved.
+- Instance Principal authentication without private OCI API keys.
+- TOML configuration and offline validation/planning.
+- Read-only image, shape, AD, subnet and instance discovery.
+- Regional inventory across all compartments, including detached boot/block volumes.
+- Atomic persistent state, exclusive process locking and durable request UUIDs.
+- Explicit live gates, duplicate checks and configurable resource ceilings.
+- Request-tag reconciliation; absence never silently clears uncertainty.
+- Independent Telegram notification with persisted throttling delays.
+- Separate systemd oneshots, randomized provisioning schedule and safe lifecycle scripts.
+- Mocked tests, Python 3.11/3.12 CI, linting, type checking and package verification.
 
-A Linux flock serializes state mutations. State is atomically replaced and fsynced, with directory mode 0700 and file mode 0600. The request UUID is saved before submission. Only explicit host-capacity rejection permits a later new attempt. All other submission errors pause. No resources are deleted or automatically replaced.
+## Architecture
 
 ```mermaid
 flowchart TD
-    Timer --> Preflight
-    Preflight --> Pending[Persist request token]
-    Pending --> Launch
-    Launch -->|Capacity rejection| Wait
-    Launch -->|Accepted| Accepted[Persist instance ID]
-    Launch -->|Uncertain or unsafe| Paused
-    Accepted --> Poll
-    Poll -->|RUNNING| Telegram
-    Telegram --> Notified
+    Host[Ubuntu Micro] --> PT[Provisioning timer]
+    PT --> P[Provisioning oneshot]
+    P --> Checks[Configuration and safety checks]
+    Checks --> OCI[OCI Compute API]
+    OCI --> Result{Result}
+    Result -->|Capacity rejection| Wait[Wait for next timer]
+    Wait --> PT
+    Result -->|Accepted| State[Persist instance ID]
+    Result -->|Unsafe or uncertain| Pause[Pause]
+    Host --> NT[Notification timer]
+    NT --> Notify[Notification oneshot]
+    State --> Notify
+    Notify --> Telegram[Telegram Bot API]
 ```
 
-## Commands
+```mermaid
+flowchart LR
+    Plan[Offline plan] --> Gates[Explicit live gates]
+    Gates --> Inventory[Inventory and compatibility]
+    Inventory --> Token[Persist request UUID]
+    Token --> Launch[Single launch]
+    Launch --> Accepted[Persist acceptance or failure]
+```
 
-`validate` checks TOML types and local limits. `plan` prints configuration without an API call. `discover` lists the configured compartment's resources. `provision` performs one controlled attempt. `status` prints persistent state. `notify` polls accepted instances and sends Telegram notification when ready. `telegram setup` validates a bot and requires selection of a private chat from updates; `telegram test` sends a test message. `reconcile` recovers a unique instance matching the persisted request tag in the original compartment. It never clears uncertainty when no match is found.
+```mermaid
+flowchart TD
+    Read[Read accepted instance] --> Running{RUNNING?}
+    Running -->|Pending| Later[Next notification timer]
+    Running -->|Terminal or stopped| Paused[Persist pause]
+    Running -->|Yes| IP[Retrieve public IP]
+    IP --> Send[Send Telegram message]
+    Send -->|Accepted| Done[Persist NOTIFIED]
+    Send -->|Failure| Backoff[Persist retry delay]
+```
 
-Configuration and state paths can be supplied before the command using `--config` and `--state`. Discovery output contains infrastructure identifiers; treat it as private. Never copy an SSH private key to the provisioner.
+See [architecture and state transitions](docs/architecture.md).
 
-## Recovery
+## Quick start
 
-Stop scheduling before any recovery. Preserve the entire state directory, especially tokens and submission times. An absent instance in a list response is not proof that a timed-out request failed. Consult OCI audit/request records and support when necessary. Never delete pending markers or issue a fresh token to bypass uncertainty. OCI retry tokens expire after 24 hours and can be invalidated earlier; expiration does not prove the original request failed. There is intentionally no reset command.
+From this checkout on Linux with Python 3.11+:
 
-Telegram may deliver a message before a local crash prevents recording success. Exactly-once delivery cannot be guaranteed. Bots do not automatically reply to messages. Send a private message first; an empty getUpdates response may mean no updates, consumption by another client, or a configured webhook. This tool does not remove webhooks.
+```sh
+python3 -m venv .venv
+.venv/bin/pip install --require-hashes -r requirements.lock
+.venv/bin/pip install --no-deps .
+cp -n config/config.example.toml config.local.toml
+chmod 600 config.local.toml
+.venv/bin/oci-provisioner validate
+.venv/bin/oci-provisioner plan
+.venv/bin/oci-provisioner provision
+```
 
-## Remaining acceptance work
+The last command is an offline dry-run with defaults. No repository destination has been published; obtain the checkout from your approved source. Follow the [empty-server installation guide](docs/installation.md) for SSH, system packages and optional swap.
 
-- Verify regional inventory against a real tenancy and assess historical billing eligibility.
-- Validate shape limits, networking and image compatibility comprehensively.
-- Add optional pause notifications and operator-assisted recovery beyond request-tag matching.
-- Complete type annotations and structured logging; expand branch and integration coverage.
-- Implement and validate systemd templates, safe installers and uninstallers.
-- Finish IAM, security, troubleshooting and deployment documentation.
-- Add CI, dependency lock files, secret scanning and GitHub templates.
-- Complete the requested eight milestone commits with genuine elapsed intervals.
+## Configuration and commands
 
-No deployment commands are provided yet because deployment tooling is incomplete.
+[Full configuration reference](docs/configuration.md) · [OCI setup and allowance review](docs/oracle-cloud-setup.md) · [IAM](docs/iam-configuration.md)
 
-## References
+Target defaults: A1 Flex, 2 OCPUs, 12 GB memory, 50 GB boot disk, 10 VPUs/GB, public IP enabled, no explicit fault domain. Set resource IDs and SSH public key path explicitly. Discovery lists compatible images newest first; it never selects a live image for you.
 
-Official sources reviewed on 2026-11-28:
+| Command | Effect |
+| --- | --- |
+| `validate` | Local TOML validation; no cloud access |
+| `plan` | Offline configuration preview |
+| `discover` | Read-only resources in the target compartment |
+| `provision` | Dry-run by default; one launch only when all gates pass |
+| `status` | Persistent state, including capacity wait, pending, accepted, running, notified or paused |
+| `reconcile` | Match the saved request tag in its original compartment |
+| `notify` | Poll lifecycle and deliver enabled notifications |
+| `telegram setup` | Interactive token validation and explicit private-chat selection |
+| `telegram test` | Send an explicitly requested test message |
 
-- [Always Free resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
-- [OCI Compute SDK](https://docs.oracle.com/en-us/iaas/tools/python/latest/api/core/client/oci.core.ComputeClient.html)
-- [OCI IAM permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/Reference/corepolicyreference.htm)
-- [Telegram Bot API](https://core.telegram.org/bots/api)
-- [Python tomllib](https://docs.python.org/3/library/tomllib.html)
-- [systemd timers](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html)
+Use `--config PATH --state DIRECTORY` before the command. Keep state private and preserve it across reboots and upgrades.
 
-Always Free eligibility depends on tenancy, home region, existing consumption and resource configuration. Shape listings do not demonstrate physical capacity. Detailed current allowance verification remains part of the outstanding documentation work.
+Live operation requires `dry_run=false`, `allow_live_provisioning=true`, `free_tier_acknowledged=true` and `allow_paid_resources=true`. The last flag is necessary because this implementation cannot verify historical monthly billing or all free-tier entitlements. It is a local acceptance of possible charges, not an OCI billing setting. Resource inventory and ceilings still apply. Never assume the target compartment alone represents tenancy usage.
 
-See [architecture](docs/architecture.md), [security](docs/security.md), and [recovery](docs/troubleshooting.md) for operational boundaries.
+## Telegram and deployment
+
+Follow [Telegram setup](docs/telegram-setup.md). Bots do not automatically reply to incoming messages. Credentials are stored privately, outside tracked configuration.
+
+```sh
+bash scripts/install.sh
+```
+
+The installer leaves timers disabled. After reviewing configuration, IAM and current state, explicitly enable scheduling:
+
+```sh
+sudo systemctl enable --now oci-provisioner.timer oci-notifier.timer
+systemctl list-timers --all --no-pager
+journalctl -u oci-provisioner.service -f
+journalctl -u oci-notifier.service -n 30 --no-pager
+```
+
+Default provisioning delay is five minutes after completion plus zero to five minutes of random delay; runtime adds to start-to-start intervals. An inactive oneshot and `Deactivated successfully` are normal. See [systemd operations](docs/systemd-deployment.md).
+
+```sh
+sudo systemctl disable --now oci-provisioner.timer oci-notifier.timer
+bash scripts/uninstall.sh
+```
+
+Uninstall preserves configuration, credentials, state and cloud resources.
+
+## Safety and limitations
+
+No automatic deletion, replacement, account rotation or parallel capacity hunting. Launch SDK retries are disabled. Only explicit host-capacity rejection permits another scheduled attempt; authorization, quota, limits, throttling and uncertain outcomes pause. Never clear an ambiguous marker merely because the retry token expired. Use [recovery procedures](docs/troubleshooting.md).
+
+Inventory is a regional snapshot and can race with other actors. It does not certify zero cost or guarantee capacity. Use one provisioner/state directory per intended target. Local locks do not coordinate separate servers. The application does not configure networking or verify SSH connectivity. Telegram delivery cannot be absolutely exactly-once across a crash between sending and saving state.
+
+Security practices and reporting: [SECURITY.md](SECURITY.md) and [security guide](docs/security.md).
+
+## Verified behavior
+
+The owner's original deployment verified authentication, discovery, capacity rejection, repeated randomized systemd execution and separate Telegram connectivity. Three attempts had approximately 7m53s and 5m50s between starts. [Historical example logs](examples/sample-logs.txt) are labeled accordingly.
+
+This reconstruction uses synthetic tests. Successful live creation, the new instance's RUNNING transition, public IP retrieval and end-to-end success notification remain integration tests for a separately authorized deployment. No production screenshots or acquisition claims are supplied.
+
+## Development
+
+```sh
+.venv/bin/pip install -e '.[dev]'
+.venv/bin/ruff check src tests scripts
+.venv/bin/ruff format --check src tests scripts
+.venv/bin/mypy --ignore-missing-imports src/oci_provisioner
+.venv/bin/pytest --cov=oci_provisioner --cov-report=term-missing --cov-fail-under=85
+.venv/bin/python -m build
+bash -n scripts/*.sh
+shellcheck scripts/*.sh
+.venv/bin/python scripts/scan_secrets.py
+```
+
+CI uses synthetic fixtures and no cloud credentials. [Development guide](docs/development.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md).
+
+## Roadmap
+
+- Authorized end-to-end OCI validation and Ubuntu service installation testing.
+- Billing-aware eligibility evidence without implying a zero-cost guarantee.
+- Stronger typed SDK interfaces and guided audit-assisted recovery.
+
+Licensed under [MIT](LICENSE).

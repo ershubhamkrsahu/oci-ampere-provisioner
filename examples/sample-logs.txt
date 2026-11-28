@@ -1,0 +1,9 @@
+Historical reference behavior supplied by the repository owner (not new acquisition evidence):
+INFO | Requesting A1 | CPU=2 | RAM=12 GB | Disk=50 GB
+WARNING | Out of host capacity. Will retry later.
+systemd: Deactivated successfully.
+systemd: Finished OCI Ampere A1 Provisioner.
+
+Three historical attempts were observed, with roughly 7m53s and 5m50s between starts.
+Telegram connectivity was tested separately. Successful acquisition, new-instance public IP
+retrieval and end-to-end automatic success notification remain unverified live.

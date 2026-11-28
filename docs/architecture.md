@@ -20,6 +20,8 @@ stateDiagram-v2
     WAITING_FOR_INSTANCE --> PAUSED: terminal/stopped
 ```
 
+The request journal is fsynced before the main pending state. A crash between those writes causes a token mismatch and blocks launches; it does not silently resume the previous capacity retry.
+
 A crash after submission can leave REQUEST_PENDING even if OCI created the instance. The freeform request tag is part of the launch request, and its UUID and original compartment are stored before submission. Reconciliation finds the tag in that compartment, including terminated instances. Zero matches never clears the marker. Multiple matches pause. Tags are evidence within a trusted tenancy, not cryptographic proof; restrict who may edit them.
 
 Inventory enumerates all compartments using `access_level=ANY`, then queries compute, block volumes and boot volumes in every availability domain of the configured region. A permission failure aborts preflight. Stopped instances and detached volumes still count. It is a snapshot, not a reservation: other users can create resources concurrently. It does not establish historical monthly billing or usage in other regions, so the no-paid-resources policy continues to fail closed.
