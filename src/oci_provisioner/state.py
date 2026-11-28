@@ -2,6 +2,7 @@
 
 import fcntl
 import json
+import math
 import os
 import tempfile
 from contextlib import contextmanager
@@ -50,6 +51,28 @@ class Store:
         data = json.loads(path.read_text())
         if not isinstance(data, dict) or data.get("status") not in STATES:
             raise ValueError("Invalid state; preserve files and reconcile manually")
+        journal = self.path / "request.json"
+        if journal.exists():
+            if journal.is_symlink():
+                raise ValueError("Request journal must not be a symlink")
+            request = json.loads(journal.read_text())
+            if (
+                not isinstance(request, dict)
+                or not request.get("token")
+                or request.get("token") != data.get("token")
+            ):
+                raise ValueError(
+                    "State and request journal disagree; reconcile using audit records"
+                )
+            if data["status"] == "IDLE":
+                raise ValueError("Prior submission prevents resetting to IDLE")
+        for field in ("next_attempt_at", "next_notification_at", "submitted_at"):
+            if field in data and (
+                type(data[field]) not in (int, float)
+                or not math.isfinite(data[field])
+                or data[field] < 0
+            ):
+                raise ValueError("Invalid state timestamp")
         if data["status"] == "REQUEST_PENDING" and not data.get("token"):
             raise ValueError("Pending state missing token")
         if data["status"] in {

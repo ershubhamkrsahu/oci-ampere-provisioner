@@ -4,6 +4,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "oci-ampere-provisioner"
 version = "0.1.0"
+description = "Conservative timer-driven OCI Ampere provisioning with durable request safety"
+readme = "README.md"
+license = "MIT"
 requires-python = ">=3.11"
 dependencies = ["oci==2.193.0", "requests==2.32.5"]
 [project.optional-dependencies]

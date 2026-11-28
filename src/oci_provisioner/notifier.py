@@ -38,6 +38,8 @@ def notify(
 ) -> dict[str, Any]:
     with store.lock():
         state = store.read()
+        if state.get("region") and state["region"] != config["oci"]["region"]:
+            raise ValueError("Use the original request region for notification")
         if time.time() < state.get("next_notification_at", 0):
             return state
         if (
@@ -82,7 +84,7 @@ def notify(
                     ip = clients.network.get_vnic(attachment.vnic_id).data.public_ip
                     if ip:
                         break
-            if config["instance"]["assign_public_ip"] and not ip:
+            if state.get("assign_public_ip", config["instance"]["assign_public_ip"]) and not ip:
                 return state
             try:
                 telegram(

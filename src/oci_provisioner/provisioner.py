@@ -57,6 +57,8 @@ def provision(clients: Any, config: dict[str, Any], store: Any) -> dict[str, Any
             token=token,
             submitted_at=time.time(),
             compartment_id=scope["compartment_id"],
+            region=scope["region"],
+            assign_public_ip=target["assign_public_ip"],
         )
         store.write(state)
         logging.getLogger(__name__).info("launch_submission")

@@ -11,6 +11,8 @@ REQUEST_TAG = "oci-ampere-provisioner-request"
 def reconcile(clients: Any, config: dict, store: Store) -> dict:
     with store.lock():
         state = store.read()
+        if state.get("region") and state["region"] != config["oci"]["region"]:
+            raise ValueError("Use the original request region for reconciliation")
         if state.get("instance_id") or not state.get("token"):
             return state
         compartment = state.get("compartment_id")

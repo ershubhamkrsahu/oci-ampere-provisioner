@@ -132,3 +132,27 @@ def test_atomic_replace_failure_retains_previous_state(tmp_path):
         store.write({"status": "IDLE"})
     assert store.read()["status"] == "PAUSED"
     assert {p.name for p in tmp_path.iterdir()} == {"state.json"}
+
+
+def test_crash_between_journal_and_state_fails_closed(tmp_path):
+    store = Store(tmp_path)
+    store.write(dict(status="REQUEST_PENDING", token="old"))
+    store.write(dict(status="CAPACITY_UNAVAILABLE", token="old"))
+    store.write(dict(status="REQUEST_PENDING", token="new"), "request.json")
+    with pytest.raises(ValueError, match="disagree"):
+        store.read()
+
+
+def test_manual_idle_reset_cannot_bypass_journal(tmp_path):
+    store = Store(tmp_path)
+    store.write(dict(status="REQUEST_PENDING", token="synthetic"))
+    store.write(dict(status="IDLE", token="synthetic"))
+    with pytest.raises(ValueError, match="IDLE"):
+        store.read()
+
+
+def test_reconcile_wrong_region_rejected(tmp_path):
+    store = Store(tmp_path)
+    store.write(dict(status="REQUEST_PENDING", token="synthetic", region="original"))
+    with pytest.raises(ValueError, match="original request region"):
+        reconcile(Mock(), {"oci": {"region": "different"}}, store)
