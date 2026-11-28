@@ -6,6 +6,7 @@ import os
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any, Iterator
 
 STATES = {
     "IDLE",
@@ -20,22 +21,30 @@ STATES = {
 
 
 class Store:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path) -> None:
+        if path.is_symlink():
+            raise ValueError("State directory must not be a symlink")
         self.path = path
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
         path.chmod(0o700)
 
     @contextmanager
-    def lock(self):
-        with (self.path / "lock").open("a") as handle:
-            os.chmod(handle.name, 0o600)
+    def lock(self) -> Iterator[None]:
+        fd = os.open(self.path / "lock", os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "a") as handle:
+            os.fchmod(handle.fileno(), 0o600)
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             yield
 
-    def read(self):
+    def read(self) -> dict[str, Any]:
         path = self.path / "state.json"
+        if path.is_symlink():
+            raise ValueError("State file must not be a symlink")
         if not path.exists():
-            if any((self.path / name).exists() for name in ("hold", "instance.json", "notified")):
+            if any(
+                (self.path / name).exists()
+                for name in ("hold", "instance.json", "notified", "request.json")
+            ):
                 raise ValueError("Legacy state requires manual reconciliation")
             return {"status": "IDLE"}
         data = json.loads(path.read_text())
@@ -52,7 +61,12 @@ class Store:
             raise ValueError("Accepted state missing instance identifier")
         return data
 
-    def write(self, data, name="state.json"):
+    def write(self, data: dict[str, Any], name: str = "state.json") -> None:
+        if name not in {"state.json", "telegram.json", "request.json"}:
+            raise ValueError("Unsupported state filename")
+        if name == "state.json" and data.get("status") == "REQUEST_PENDING":
+            # A separate durable record blocks accidental loss of state.json.
+            self.write(data, "request.json")
         fd, temporary = tempfile.mkstemp(dir=self.path)
         try:
             with os.fdopen(fd, "w") as handle:

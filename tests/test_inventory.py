@@ -87,3 +87,48 @@ def test_empty_domains_fail_closed():
     clients.identity.list_availability_domains.return_value.data = []
     with patch("oci_provisioner.inventory.all_results", return_value=[]), pytest.raises(ValueError):
         inventory(clients, "root")
+
+
+def test_missing_state_retains_submission_guard(tmp_path):
+    store = Store(tmp_path)
+    store.write(dict(status="REQUEST_PENDING", token="synthetic", compartment_id="original"))
+    (tmp_path / "state.json").unlink()
+    with pytest.raises(ValueError):
+        store.read()
+    assert (tmp_path / "request.json").exists()
+
+
+def test_state_symlinks_rejected(tmp_path):
+    target = tmp_path / "target"
+    target.mkdir()
+    link = tmp_path / "linked"
+    link.symlink_to(target)
+    with pytest.raises(ValueError):
+        Store(link)
+    store = Store(target)
+    (target / "state.json").symlink_to(tmp_path / "missing")
+    with pytest.raises(ValueError):
+        store.read()
+    (target / "lock").symlink_to(tmp_path / "other")
+    with pytest.raises(OSError), store.lock():
+        pass
+
+
+def test_lock_excludes_another_process(tmp_path):
+    import subprocess
+    import sys
+
+    store = Store(tmp_path)
+    script = "from pathlib import Path; from oci_provisioner.state import Store; import sys\ntry:\n with Store(Path(sys.argv[1])).lock(): pass\nexcept BlockingIOError:\n sys.exit(7)"
+    with store.lock():
+        result = subprocess.run([sys.executable, "-c", script, str(tmp_path)], capture_output=True)
+    assert result.returncode == 7
+
+
+def test_atomic_replace_failure_retains_previous_state(tmp_path):
+    store = Store(tmp_path)
+    store.write({"status": "PAUSED"})
+    with patch("oci_provisioner.state.os.replace", side_effect=OSError), pytest.raises(OSError):
+        store.write({"status": "IDLE"})
+    assert store.read()["status"] == "PAUSED"
+    assert {p.name for p in tmp_path.iterdir()} == {"state.json"}

@@ -194,6 +194,16 @@ def test_resource_preflight(tmp_path, config, case):
     )
     resources = dict(
         instances=[],
+        shapes=[
+            NS(
+                shape="VM.Standard.A1.Flex",
+                is_flexible=True,
+                ocpu_options=NS(min=1, max=80),
+                memory_options=NS(
+                    min_in_g_bs=1, max_in_g_bs=512, min_per_ocpu_in_gbs=1, max_per_ocpu_in_gbs=64
+                ),
+            )
+        ],
         images=[
             NS(id="image", operating_system_version="24.04", display_name="Ubuntu-Minimal-aarch64")
         ],
@@ -302,3 +312,62 @@ def test_capacity_backoff(tmp_path, config):
     clients = Mock()
     assert provision(clients, config, store)["status"] == "CAPACITY_UNAVAILABLE"
     clients.compute.launch_instance.assert_not_called()
+
+
+def test_telegram_throttle_is_persisted(tmp_path, config):
+    import time
+
+    from oci_provisioner.notifier import TelegramError
+
+    store = Store(tmp_path)
+    store.write({"status": "REQUEST_ACCEPTED", "instance_id": "synthetic"})
+    clients = Mock()
+    clients.compute.get_instance.return_value.data = NS(
+        id="synthetic",
+        compartment_id="synthetic",
+        lifecycle_state="RUNNING",
+        display_name="test",
+        shape="VM.Standard.A1.Flex",
+        shape_config=NS(ocpus=2, memory_in_gbs=12),
+    )
+    config["instance"]["assign_public_ip"] = False
+    with (
+        patch("oci_provisioner.notifier.all_results", return_value=[]),
+        patch("oci_provisioner.notifier.telegram", side_effect=TelegramError(600)) as send,
+    ):
+        assert notify(clients, config, store, {"chat_id": 1})["status"] == "RUNNING"
+        assert store.read()["next_notification_at"] > time.time() + 590
+        notify(clients, config, store, {"chat_id": 1})
+        send.assert_called_once()
+
+
+def test_telegram_server_retry_after():
+    from oci_provisioner.notifier import TelegramError
+
+    response = Mock(
+        status_code=429, json=Mock(return_value={"ok": False, "parameters": {"retry_after": 600}})
+    )
+    with patch("requests.post", return_value=response), pytest.raises(TelegramError) as error:
+        telegram({"token": "synthetic"}, "sendMessage")
+    assert error.value.retry_after == 600
+
+
+def test_json_logging(capsys):
+    import logging
+
+    from oci_provisioner.logging_config import configure
+
+    configure("INFO")
+    logging.getLogger("oci_provisioner.test").info("launch_capacity")
+    assert json.loads(capsys.readouterr().err) == {"level": "INFO", "event": "launch_capacity"}
+
+
+def test_pause_notification_once(tmp_path, config):
+    store = Store(tmp_path)
+    store.write({"status": "PAUSED", "reason": "ambiguous"})
+    config["telegram"]["notify_on_pause"] = True
+    with patch("oci_provisioner.notifier.telegram") as send:
+        notify(Mock(), config, store, {"chat_id": 1})
+        notify(Mock(), config, store, {"chat_id": 1})
+        send.assert_called_once()
+    assert store.read()["status"] == "PAUSED"

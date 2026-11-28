@@ -1,13 +1,15 @@
 """Read-only, paginated resource inspection."""
 
+from typing import Any
+
 import oci
 
 
-def all_results(method, **kwargs):
+def all_results(method: Any, **kwargs: Any) -> list[Any]:
     return oci.pagination.list_call_get_all_results(method, **kwargs).data
 
 
-def discover(clients, config):
+def discover(clients: Any, config: dict[str, Any]) -> dict[str, Any]:
     scope = config["oci"]
     compartment = scope["compartment_id"]
     return dict(

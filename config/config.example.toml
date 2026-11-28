@@ -31,6 +31,7 @@ maximum_seconds = 600
 
 [telegram]
 enabled = false
+notify_on_pause = false
 
 [logging]
 level = "INFO"

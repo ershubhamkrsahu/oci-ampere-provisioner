@@ -4,19 +4,21 @@ import argparse
 import getpass
 import json
 from pathlib import Path
+from typing import Any
 
 import oci
 
 from .clients import create
 from .config import load
 from .discovery import discover
+from .logging_config import configure
 from .notifier import notify, telegram
 from .provisioner import provision
 from .reconcile import reconcile
 from .state import Store
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, default=Path("config.local.toml"))
     parser.add_argument("--state", type=Path, default=Path(".state"))
@@ -37,10 +39,11 @@ def main():
     args = parser.parse_args()
     try:
         config = load(args.config)
+        configure(config["logging"]["level"])
         store = Store(args.state)
         if args.command == "telegram":
             if args.action == "setup":
-                credentials = {"token": getpass.getpass("Bot token: ").strip()}
+                credentials: dict[str, Any] = {"token": getpass.getpass("Bot token: ").strip()}
                 telegram(credentials, "getMe")
                 updates = telegram(credentials, "getUpdates")
                 chats = {

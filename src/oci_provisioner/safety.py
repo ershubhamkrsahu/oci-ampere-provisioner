@@ -1,12 +1,13 @@
 """Fail closed: this release cannot attest tenancy-wide billing eligibility."""
 
 from pathlib import Path
+from typing import Any
 
 from .discovery import discover
 from .inventory import inventory
 
 
-def check(clients, config):
+def check(clients: Any, config: dict[str, Any]) -> str:
     safety, target, scope = config["safety"], config["instance"], config["oci"]
     if not safety["free_tier_acknowledged"]:
         raise ValueError("Explicit resource-limit acknowledgement required")
@@ -44,6 +45,19 @@ def check(clients, config):
     if any(x.shape == target["shape"] for x in usage["instances"]):
         raise ValueError("Existing A1 instance in regional tenancy inventory")
     found = discover(clients, config)
+    shape = next((x for x in found["shapes"] if x.shape == target["shape"]), None)
+    if shape is None or not shape.is_flexible:
+        raise ValueError("A1 Flex shape unavailable in configured availability domain")
+    if not shape.ocpu_options.min <= target["ocpus"] <= shape.ocpu_options.max:
+        raise ValueError("OCPU count outside shape limits")
+    memory = shape.memory_options
+    if not (
+        memory.min_in_g_bs <= target["memory_gb"] <= memory.max_in_g_bs
+        and memory.min_per_ocpu_in_gbs
+        <= target["memory_gb"] / target["ocpus"]
+        <= memory.max_per_ocpu_in_gbs
+    ):
+        raise ValueError("Memory outside shape limits")
     if any(
         x.shape == target["shape"] and x.lifecycle_state != "TERMINATED" for x in found["instances"]
     ):

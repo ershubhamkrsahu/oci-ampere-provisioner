@@ -1,11 +1,12 @@
 """Lazy Instance Principal clients; injected clients bypass authentication."""
 
 from types import SimpleNamespace
+from typing import Any
 
 import oci
 
 
-def create(region, signer=None):
+def create(region: str, signer: Any = None) -> SimpleNamespace:
     signer = signer or oci.auth.signers.InstancePrincipalsSecurityTokenSigner()
     options = dict(signer=signer, timeout=(10, 60), retry_strategy=oci.retry.NoneRetryStrategy())
     return SimpleNamespace(

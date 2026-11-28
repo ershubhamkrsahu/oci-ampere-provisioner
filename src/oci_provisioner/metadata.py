@@ -2,9 +2,10 @@
 
 import json
 import urllib.request
+from typing import Any
 
 
-def get_metadata(opener=None):
+def get_metadata(opener: Any = None) -> dict[str, str]:
     opener = opener or urllib.request.build_opener(urllib.request.ProxyHandler({})).open
     request = urllib.request.Request(
         "http://169.254.169.254/opc/v2/instance/", headers={"Authorization": "Bearer Oracle"}

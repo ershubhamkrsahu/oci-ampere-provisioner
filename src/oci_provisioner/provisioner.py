@@ -1,7 +1,9 @@
 """One submission per invocation; uncertain outcomes retain their token."""
 
+import logging
 import time
 import uuid
+from typing import Any
 
 import oci
 
@@ -10,7 +12,7 @@ from .reconcile import REQUEST_TAG
 from .safety import check
 
 
-def provision(clients, config, store):
+def provision(clients: Any, config: dict[str, Any], store: Any) -> dict[str, Any]:
     with store.lock():
         state = store.read()
         if state["status"] not in {"IDLE", "CAPACITY_UNAVAILABLE"}:
@@ -57,6 +59,7 @@ def provision(clients, config, store):
             compartment_id=scope["compartment_id"],
         )
         store.write(state)
+        logging.getLogger(__name__).info("launch_submission")
         try:
             instance = clients.compute.launch_instance(
                 details,
@@ -65,6 +68,7 @@ def provision(clients, config, store):
             ).data
         except Exception as error:
             failure = classify(error)
+            logging.getLogger(__name__).warning("launch_" + failure.value)
             state.update(
                 status="CAPACITY_UNAVAILABLE" if failure == Failure.CAPACITY else "PAUSED",
                 reason=failure.value,
@@ -76,5 +80,6 @@ def provision(clients, config, store):
             store.write(state)
             return state
         state.update(status="REQUEST_ACCEPTED", instance_id=instance.id)
+        logging.getLogger(__name__).info("launch_accepted")
         store.write(state)
         return state
