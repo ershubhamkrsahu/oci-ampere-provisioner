@@ -19,7 +19,7 @@ Python 3.11+ is required. Runtime dependencies are OCI 2.193.0 and requests 2.32
 
 ## Safety model
 
-Defaults are dry-run. A live request additionally requires `allow_live_provisioning=true`, `dry_run=false`, resource acknowledgement, explicit resource IDs and a public SSH key file. The current implementation cannot establish tenancy-wide usage or free-tier eligibility and therefore blocks the default `allow_paid_resources=false` policy. Opting into paid resources is a local policy decision, never a billing guarantee. Do not enable live operation until the remaining review items below are resolved.
+Defaults are dry-run. A live request additionally requires `allow_live_provisioning=true`, `dry_run=false`, resource acknowledgement, explicit resource IDs and a public SSH key file. The current implementation inventories all compartments in the selected region but cannot establish historical billing or free-tier eligibility and therefore blocks the default `allow_paid_resources=false` policy. Opting into paid resources is a local policy decision, never a billing guarantee. Do not enable live operation until the remaining review items below are resolved.
 
 A Linux flock serializes state mutations. State is atomically replaced and fsynced, with directory mode 0700 and file mode 0600. The request UUID is saved before submission. Only explicit host-capacity rejection permits a later new attempt. All other submission errors pause. No resources are deleted or automatically replaced.
 
@@ -38,7 +38,7 @@ flowchart TD
 
 ## Commands
 
-`validate` checks TOML types and local limits. `plan` prints configuration without an API call. `discover` lists the configured compartment's resources. `provision` performs one controlled attempt. `status` prints persistent state. `notify` polls accepted instances and sends Telegram notification when ready. `telegram setup` validates a bot and requires selection of a private chat from updates; `telegram test` sends a test message. `reconcile` currently provides **read-only discovery**, not automatic resolution or reset.
+`validate` checks TOML types and local limits. `plan` prints configuration without an API call. `discover` lists the configured compartment's resources. `provision` performs one controlled attempt. `status` prints persistent state. `notify` polls accepted instances and sends Telegram notification when ready. `telegram setup` validates a bot and requires selection of a private chat from updates; `telegram test` sends a test message. `reconcile` recovers a unique instance matching the persisted request tag in the original compartment. It never clears uncertainty when no match is found.
 
 Configuration and state paths can be supplied before the command using `--config` and `--state`. Discovery output contains infrastructure identifiers; treat it as private. Never copy an SSH private key to the provisioner.
 
@@ -50,10 +50,10 @@ Telegram may deliver a message before a local crash prevents recording success. 
 
 ## Remaining acceptance work
 
-- Complete tenancy-wide inventory and conservative allowance accounting.
+- Verify regional inventory against a real tenancy and assess historical billing eligibility.
 - Validate shape limits, networking and image compatibility comprehensively.
-- Implement guided reconciliation and optional pause notifications.
-- Complete type annotations, structured logging, terminal-state handling and tests (85% target).
+- Add optional pause notifications and operator-assisted recovery beyond request-tag matching.
+- Complete type annotations and structured logging; expand branch and integration coverage.
 - Implement and validate systemd templates, safe installers and uninstallers.
 - Finish IAM, security, troubleshooting and deployment documentation.
 - Add CI, dependency lock files, secret scanning and GitHub templates.
@@ -73,3 +73,5 @@ Official sources reviewed on 2026-11-28:
 - [systemd timers](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html)
 
 Always Free eligibility depends on tenancy, home region, existing consumption and resource configuration. Shape listings do not demonstrate physical capacity. Detailed current allowance verification remains part of the outstanding documentation work.
+
+See [architecture](docs/architecture.md), [security](docs/security.md), and [recovery](docs/troubleshooting.md) for operational boundaries.

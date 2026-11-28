@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from .discovery import discover
+from .inventory import inventory
 
 
 def check(clients, config):
@@ -21,6 +22,7 @@ def check(clients, config):
         not scope[key]
         for key in (
             "region",
+            "tenancy_id",
             "compartment_id",
             "availability_domain",
             "image_id",
@@ -32,6 +34,15 @@ def check(clients, config):
     key = Path(scope["ssh_public_key_file"]).read_text().strip()
     if not key.startswith(("ssh-ed25519 ", "ssh-rsa ", "ecdsa-sha2-")) or "PRIVATE KEY" in key:
         raise ValueError("Expected SSH public key")
+    usage = inventory(clients, scope["tenancy_id"])
+    if (
+        usage["ocpus"] + target["ocpus"] > safety["max_ocpus"]
+        or usage["memory_gb"] + target["memory_gb"] > safety["max_memory_gb"]
+        or usage["storage_gb"] + target["boot_volume_gb"] > safety["max_total_storage_gb"]
+    ):
+        raise ValueError("Regional tenancy inventory exceeds configured allowance")
+    if any(x.shape == target["shape"] for x in usage["instances"]):
+        raise ValueError("Existing A1 instance in regional tenancy inventory")
     found = discover(clients, config)
     if any(
         x.shape == target["shape"] and x.lifecycle_state != "TERMINATED" for x in found["instances"]

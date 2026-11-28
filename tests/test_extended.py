@@ -186,6 +186,7 @@ def test_resource_preflight(tmp_path, config, case):
     key.write_text("PRIVATE KEY" if case == "key" else "ssh-ed25519 synthetic")
     config["oci"].update(
         compartment_id="synthetic",
+        tenancy_id="synthetic",
         availability_domain="AD-1",
         image_id="image",
         subnet_id="subnet",
@@ -218,7 +219,13 @@ def test_resource_preflight(tmp_path, config, case):
         resources["subnets"][0].availability_domain = "AD-2"
     if case == "private":
         resources["subnets"][0].prohibit_public_ip_on_vnic = True
-    with patch("oci_provisioner.safety.discover", return_value=resources):
+    with (
+        patch("oci_provisioner.safety.discover", return_value=resources),
+        patch(
+            "oci_provisioner.safety.inventory",
+            return_value=dict(instances=[], ocpus=0, memory_gb=0, storage_gb=50),
+        ),
+    ):
         if case in ("valid", "terminated"):
             assert check(Mock(), config) == "ssh-ed25519 synthetic"
         else:

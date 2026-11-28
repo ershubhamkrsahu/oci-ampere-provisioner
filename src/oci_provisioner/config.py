@@ -7,6 +7,7 @@ from pathlib import Path
 DEFAULTS = {
     "oci": dict(
         region="ap-mumbai-1",
+        tenancy_id="",
         compartment_id="",
         availability_domain="",
         image_id="",

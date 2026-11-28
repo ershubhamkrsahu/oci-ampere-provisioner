@@ -1,4 +1,5 @@
 [oci]
+tenancy_id = ""
 region = "ap-mumbai-1"
 compartment_id = ""
 availability_domain = ""

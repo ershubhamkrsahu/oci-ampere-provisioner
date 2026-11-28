@@ -12,6 +12,7 @@ from .config import load
 from .discovery import discover
 from .notifier import notify, telegram
 from .provisioner import provision
+from .reconcile import reconcile
 from .state import Store
 
 
@@ -79,7 +80,9 @@ def main():
             return
         else:
             clients = create(config["oci"]["region"])
-            if args.command in {"discover", "reconcile"}:
+            if args.command == "reconcile":
+                result = reconcile(clients, config, store)
+            elif args.command == "discover":
                 result = oci.util.to_dict(discover(clients, config))
             elif args.command == "provision":
                 result = provision(clients, config, store)

@@ -6,6 +6,7 @@ import uuid
 import oci
 
 from .exceptions import Failure, classify
+from .reconcile import REQUEST_TAG
 from .safety import check
 
 
@@ -28,7 +29,9 @@ def provision(clients, config, store):
             raise
         m = oci.core.models
         scope, target = config["oci"], config["instance"]
+        token = str(uuid.uuid4())
         details = m.LaunchInstanceDetails(
+            freeform_tags={REQUEST_TAG: token},
             availability_domain=scope["availability_domain"],
             compartment_id=scope["compartment_id"],
             display_name=target["name"],
@@ -47,7 +50,12 @@ def provision(clients, config, store):
             ),
             metadata={"ssh_authorized_keys": key},
         )
-        state = dict(status="REQUEST_PENDING", token=str(uuid.uuid4()), submitted_at=time.time())
+        state = dict(
+            status="REQUEST_PENDING",
+            token=token,
+            submitted_at=time.time(),
+            compartment_id=scope["compartment_id"],
+        )
         store.write(state)
         try:
             instance = clients.compute.launch_instance(
